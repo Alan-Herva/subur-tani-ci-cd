@@ -37,7 +37,7 @@ class TransactionController extends Controller
             'total_harga' => $total,
         ]);
 
-        $product->stok -= $request->jumlah;
+        $product->stok += $request->jumlah;
         $product->save();
 
         return redirect('/dashboard')->with('success', 'Pembelian berhasil dilakukan!');
