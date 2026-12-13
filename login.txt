@@ -1,0 +1,26 @@
+START
+  VALIDATE login request
+  IF NOT VALIDATE THEN
+    limit increment
+    RETURN TO login page with error message "Data tidak valid"
+  ELSE
+    IF rate_limit IS TRUE THEN
+      lock login event
+      RETURN TO login page 
+        with error message "Terlalu banyak permintaan"
+    ELSE
+      THEN reset limit
+    ENDIF
+    regenerate session
+    GET authenticated user
+    IF user role == admin THEN
+        RETURN TO product.index page
+    ELSE
+        IF previously intended page is TRUE THEN
+            RETURN TO intended page
+        ELSE
+            RETURN TO dashboard page
+        ENDIF
+    ENDIF
+  ENDIF
+END

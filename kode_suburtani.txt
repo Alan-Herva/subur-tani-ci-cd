@@ -1,0 +1,1116 @@
+=== routes/web.php ===
+<?php
+
+use App\Http\Controllers\ProfileController;
+use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\ProductController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\TransactionController;
+
+Route::get('/', function () {
+    return redirect()->route('dashboard');
+});
+
+Route::middleware(['auth', 'admin'])->group(function () {
+    Route::resource('products', ProductController::class);
+});
+
+Route::middleware(['auth'])->group(function () {
+    Route::get('/transaksi/create/{id}', [TransactionController::class, 'create'])->name('transaksi.create');
+    Route::post('/transaksi/store', [TransactionController::class, 'store'])->name('transaksi.store');
+    Route::get('/transaksi', [TransactionController::class, 'index'])->name('transaction.index');
+});
+
+Route::get('/dashboard', [DashboardController::class, 'index'])
+    ->middleware(['auth'])
+    ->name('dashboard');
+
+Route::middleware('auth')->group(function () {
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+});
+
+require __DIR__ . '/auth.php';
+
+
+=== routes/auth.php ===
+<?php
+
+use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Auth\ConfirmablePasswordController;
+use App\Http\Controllers\Auth\EmailVerificationNotificationController;
+use App\Http\Controllers\Auth\EmailVerificationPromptController;
+use App\Http\Controllers\Auth\NewPasswordController;
+use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\Auth\RegisteredUserController;
+use App\Http\Controllers\Auth\VerifyEmailController;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware('guest')->group(function () {
+    Route::get('register', [RegisteredUserController::class, 'create'])
+        ->name('register');
+
+    Route::post('register', [RegisteredUserController::class, 'store']);
+
+    Route::get('login', [AuthenticatedSessionController::class, 'create'])
+        ->name('login');
+
+    Route::post('login', [AuthenticatedSessionController::class, 'store']);
+
+    Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
+        ->name('password.request');
+
+    Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])
+        ->name('password.email');
+
+    Route::get('reset-password/{token}', [NewPasswordController::class, 'create'])
+        ->name('password.reset');
+
+    Route::post('reset-password', [NewPasswordController::class, 'store'])
+        ->name('password.store');
+});
+
+Route::middleware('auth')->group(function () {
+    Route::get('verify-email', EmailVerificationPromptController::class)
+        ->name('verification.notice');
+
+    Route::get('verify-email/{id}/{hash}', VerifyEmailController::class)
+        ->middleware(['signed', 'throttle:6,1'])
+        ->name('verification.verify');
+
+    Route::post('email/verification-notification', [EmailVerificationNotificationController::class, 'store'])
+        ->middleware('throttle:6,1')
+        ->name('verification.send');
+
+    Route::get('confirm-password', [ConfirmablePasswordController::class, 'show'])
+        ->name('password.confirm');
+
+    Route::post('confirm-password', [ConfirmablePasswordController::class, 'store']);
+
+    Route::put('password', [PasswordController::class, 'update'])->name('password.update');
+
+    Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])
+        ->name('logout');
+});
+
+
+=== app/Http/Controllers/DashboardController.php ===
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use App\Models\Product;
+
+class DashboardController extends Controller
+{
+    public function index()
+    {
+        $products = Product::all();
+        return view('dashboard', compact('products'));
+    }
+}
+
+
+=== app/Http/Controllers/ProductController.php ===
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Support\Facades\Storage;
+use App\Models\Product;
+use Illuminate\Http\Request;
+
+class ProductController extends Controller
+{
+    public function index()
+    {
+        $products = Product::all();
+        return view('products.index', compact('products'));
+    }
+
+    public function create()
+    {
+        return view('products.create');
+    }
+
+    public function store(Request $request)
+    {
+        $request->validate([ // Statement 1
+            'nama' => 'required|string|max:255',
+            'deskripsi' => 'required',
+            'harga' => 'required|numeric',
+            'stok' => 'required|integer',
+            'gambar' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+        ]);
+
+        $path = null; // Statement 2
+        if ($request->hasFile('gambar')) { // Keputusan 1
+            $path = $request->file('gambar')->store('produk', 'public'); // Statement 3
+        }
+
+        Product::create([ // Statement 4
+            'nama' => $request->nama,
+            'deskripsi' => $request->deskripsi,
+            'harga' => $request->harga,
+            'stok' => $request->stok,
+            'gambar' => $path,
+        ]);
+
+        // Statement 6
+        return redirect()->route('products.index')->with('success', 'Produk berhasil ditambahkan!');
+    }
+
+    public function edit(Product $product)
+    {
+        return view('products.edit', compact('product'));
+    }
+
+    public function update(Request $request, Product $product)
+    {
+        $request->validate([
+            'nama' => 'required|string|max:255',
+            'deskripsi' => 'required',
+            'harga' => 'required|numeric',
+            'stok' => 'required|integer',
+            'gambar' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+        ]);
+
+        if ($request->hasFile('gambar')) {
+            if ($product->gambar) {
+                Storage::disk('public')->delete($product->gambar);
+            }
+            $path = $request->file('gambar')->store('produk', 'public');
+            $product->gambar = $path;
+        }
+
+        $product->update($request->except('gambar') + ['gambar' => $product->gambar]);
+
+        return redirect()->route('products.index')->with('success', 'Produk berhasil diperbarui!');
+    }
+
+
+    public function destroy(Product $product)
+    {
+        if ($product->gambar) {
+            Storage::disk('public')->delete($product->gambar);
+        }
+        $product->delete();
+        return redirect()->route('products.index')->with('success', 'Produk berhasil dihapus!');
+    }
+}
+
+
+=== app/Http/Controllers/TransactionController.php ===
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use App\Models\Transaction;
+use App\Models\Product;
+use Illuminate\Support\Facades\Auth;
+
+class TransactionController extends Controller
+{
+    public function create($id)
+    {
+        $product = Product::findOrFail($id);
+        return view('transaction.create', compact('product'));
+    }
+
+    public function store(Request $request)
+    {
+        $request->validate([
+            'product_id' => 'required|exists:products,id',
+            'jumlah' => 'required|integer|min:1',
+        ]);
+
+        $product = Product::findOrFail($request->product_id);
+
+        if ($product->stok < $request->jumlah) {
+            return back()->with('error', 'Stok produk tidak mencukupi!');
+        }
+
+        $total = $product->harga * $request->jumlah;
+
+        Transaction::create([
+            'user_id' => Auth::id(),
+            'product_id' => $product->id,
+            'jumlah' => $request->jumlah,
+            'total_harga' => $total,
+        ]);
+
+        $product->stok -= $request->jumlah;
+        $product->save();
+
+        return redirect('/dashboard')->with('success', 'Pembelian berhasil dilakukan!');
+    }
+
+    public function index()
+    {
+        $transaction = \App\Models\Transaction::where('user_id', Auth::id())
+            ->with('product')
+            ->latest()
+            ->get();
+
+        return view('transaction.index', compact('transaction'));
+    }
+}
+
+
+=== app/Http/Controllers/Auth/RegisteredUserController.php ===
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Auth\Events\Registered;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rules;
+use Illuminate\View\View;
+
+class RegisteredUserController extends Controller
+{
+    /**
+     * Display the registration view.
+     */
+    public function create(): View
+    {
+        return view('auth.register');
+    }
+
+    /**
+     * Handle an incoming registration request.
+     *
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    public function store(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:' . User::class],
+            'password' => ['required', 'confirmed', Rules\Password::defaults()],
+        ]);
+
+        $user = User::create([
+            'name' => $request->name,
+            'email' => $request->email,
+            'password' => Hash::make($request->password),
+        ]);
+
+        event(new Registered($user));
+
+        Auth::login($user);
+
+        return redirect(route('dashboard', absolute: false));
+    }
+}
+
+
+=== app/Http/Controllers/Auth/AuthenticatedSessionController.php ===
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\LoginRequest;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\View\View;
+
+class AuthenticatedSessionController extends Controller
+{
+    /**
+     * Display the login view.
+     */
+    public function create(): View
+    {
+        return view('auth.login');
+    }
+
+    /**
+     * Handle an incoming authentication request.
+     */
+    public function store(LoginRequest $request): RedirectResponse
+    {
+        $request->authenticate();
+
+        $request->session()->regenerate();
+
+        if (auth()->user()->role === 'admin') {
+            return redirect()->route('products.index');
+        }
+
+        return redirect()->intended(route('dashboard', absolute: false));
+    }
+
+    /**
+     * Destroy an authenticated session.
+     */
+    public function destroy(Request $request): RedirectResponse
+    {
+        Auth::guard('web')->logout();
+
+        $request->session()->invalidate();
+
+        $request->session()->regenerateToken();
+
+        return redirect('/');
+    }
+}
+
+
+=== app/Http/Middleware/AdminMiddleware.php ===
+<?php
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+class AdminMiddleware
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        // Pastikan user sudah login
+        if (!auth()->check()) {
+            return redirect('/login');
+        }
+
+        // Pastikan role user adalah 'admin'
+        if (auth()->user()->role !== 'admin') {
+            abort(403, 'Anda tidak memiliki akses ke halaman ini.');
+        }
+
+        return $next($request);
+    }
+}
+
+
+=== app/Http/Requests/Auth/LoginRequest.php ===
+<?php
+
+namespace App\Http\Requests\Auth;
+
+use Illuminate\Auth\Events\Lockout;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+class LoginRequest extends FormRequest
+{
+    /**
+     * Determine if the user is authorized to make this request.
+     */
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Get the validation rules that apply to the request.
+     *
+     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        return [
+            'email' => ['required', 'string', 'email'],
+            'password' => ['required', 'string'],
+        ];
+    }
+
+    /**
+     * Attempt to authenticate the request's credentials.
+     *
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    public function authenticate(): void
+    {
+        $this->ensureIsNotRateLimited();
+
+        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+            RateLimiter::hit($this->throttleKey());
+
+            throw ValidationException::withMessages([
+                'email' => trans('auth.failed'),
+            ]);
+        }
+
+        RateLimiter::clear($this->throttleKey());
+    }
+
+    /**
+     * Ensure the login request is not rate limited.
+     *
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    public function ensureIsNotRateLimited(): void
+    {
+        if (! RateLimiter::tooManyAttempts($this->throttleKey(), 5)) {
+            return;
+        }
+
+        event(new Lockout($this));
+
+        $seconds = RateLimiter::availableIn($this->throttleKey());
+
+        throw ValidationException::withMessages([
+            'email' => trans('auth.throttle', [
+                'seconds' => $seconds,
+                'minutes' => ceil($seconds / 60),
+            ]),
+        ]);
+    }
+
+    /**
+     * Get the rate limiting throttle key for the request.
+     */
+    public function throttleKey(): string
+    {
+        return Str::transliterate(Str::lower($this->string('email')) . '|' . $this->ip());
+    }
+}
+
+
+=== app/Models/User.php ===
+<?php
+
+namespace App\Models;
+
+// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+
+class User extends Authenticatable
+{
+    /** @use HasFactory<\Database\Factories\UserFactory> */
+    use HasFactory, Notifiable;
+
+    /**
+     * The attributes that are mass assignable.
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'name',
+        'email',
+        'password',
+    ];
+
+    /**
+     * The attributes that should be hidden for serialization.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'password',
+        'remember_token',
+    ];
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+        ];
+    }
+
+    public function transaction()
+    {
+        return $this->hasMany(\App\Models\Transaction::class);
+    }
+}
+
+
+=== app/Models/Product.php ===
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class Product extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'nama',
+        'deskripsi',
+        'harga',
+        'stok',
+        'gambar',
+    ];
+
+    public function transaction()
+    {
+        return $this->hasMany(\App\Models\Transaction::class);
+    }
+}
+
+
+=== app/Models/Transaction.php ===
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class Transaction extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'user_id',
+        'product_id',
+        'jumlah',
+        'total_harga',
+    ];
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function product()
+    {
+        return $this->belongsTo(Product::class);
+    }
+}
+
+
+=== database/migrations/0001_01_01_000000_create_users_table.php ===
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->enum('role', ['admin', 'user'])->default('user');
+            $table->timestamp('email_verified_at')->nullable();
+            $table->string('password');
+            $table->rememberToken();
+            $table->timestamps();
+        });
+
+        Schema::create('password_reset_tokens', function (Blueprint $table) {
+            $table->string('email')->primary();
+            $table->string('token');
+            $table->timestamp('created_at')->nullable();
+        });
+
+        Schema::create('sessions', function (Blueprint $table) {
+            $table->string('id')->primary();
+            $table->foreignId('user_id')->nullable()->index();
+            $table->string('ip_address', 45)->nullable();
+            $table->text('user_agent')->nullable();
+            $table->longText('payload');
+            $table->integer('last_activity')->index();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('users');
+        Schema::dropIfExists('password_reset_tokens');
+        Schema::dropIfExists('sessions');
+    }
+};
+
+
+=== database/migrations/2025_10_19_140126_create_products_table.php ===
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('products', function (Blueprint $table) {
+            $table->id();
+            $table->string('nama');
+            $table->text('deskripsi')->nullable();
+            $table->decimal('harga', 12, 2);
+            $table->integer('stok');
+            $table->string('gambar')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('products');
+    }
+};
+
+
+
+=== database/migrations/2025_10_19_152814_create_transactions_table.php ===
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('transactions', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('user_id')->constrained()->onDelete('cascade');
+            $table->foreignId('product_id')->constrained()->onDelete('cascade');
+            $table->integer('jumlah');
+            $table->decimal('total_harga', 12, 2);
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('transactions');
+    }
+};
+
+
+=== database/seeders/DatabaseSeeder.php ===
+<?php
+
+namespace Database\Seeders;
+
+use App\Models\User;
+// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Hash;
+
+class DatabaseSeeder extends Seeder
+{
+    public function run(): void
+    {
+        // Buat akun admin
+        User::create([
+            'name' => 'Admin',
+            'email' => 'admin@pupukku.com',
+            'password' => Hash::make('admin123'),
+            'role' => 'admin',
+        ]);
+
+        // Buat akun user biasa
+        User::create([
+            'name' => 'User',
+            'email' => 'user@pupukku.com',
+            'password' => Hash::make('user123'),
+            'role' => 'user',
+        ]);
+    }
+}
+
+
+=== resources/views/dashboard.blade.php ===
+@extends('layouts.app')
+
+@section('content')
+<div class="container mt-5">
+    <div class="text-center mb-4">
+        <h2>Selamat Datang di Subur Tani!</h2>
+        <p class="text-muted">
+            Anda login sebagai <strong>{{ Auth::user()->name }}</strong> ({{ ucfirst(Auth::user()->role) }})
+        </p>
+    </div>
+
+    <h4 class="mb-3">Daftar Produk Subsidi</h4>
+
+    @if($products->count() > 0)
+        <div class="row">
+            @foreach($products as $product)
+                <div class="col-md-4 mb-4">
+                    <div class="card h-100 shadow-sm">
+                        @if($product->gambar)
+                            <img src="{{ asset('storage/' . $product->gambar) }}" class="card-img-top" alt="{{ $product->nama }}" style="height: 200px; object-fit: cover;">
+                        @else
+                            <img src="https://via.placeholder.com/300x200?text=No+Image" class="card-img-top" alt="No Image">
+                        @endif
+                        <div class="card-body">
+                            <h5 class="card-title">{{ $product->nama }}</h5>
+                            <p class="card-text">{{ Str::limit($product->deskripsi, 80) }}</p>
+                            <p class="card-text"><strong>Harga:</strong> Rp{{ number_format($product->harga, 0, ',', '.') }}</p>
+                            <p class="card-text"><strong>Stok:</strong> {{ $product->stok }}</p>
+                            @if(Auth::user()->role === 'user')
+                                <a href="{{ route('transaksi.create', $product->id) }}" class="btn btn-success w-100">
+                                    Beli Sekarang
+                                </a>
+                            @endif
+                        </div>
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    @else
+        <div class="alert alert-warning text-center">
+            Belum ada produk yang tersedia.
+        </div>
+    @endif
+</div>
+@endsection
+
+
+=== resources/views/layouts/navigation.blade.php ===
+<nav x-data="{ open: false }" class="bg-white border-b border-gray-100">
+    <!-- Primary Navigation Menu -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex justify-between h-16">
+            <div class="flex">
+                <!-- Logo -->
+                <div class="shrink-0 flex items-center">
+                    <a href="{{ route('dashboard') }}">
+                        <x-application-logo class="block h-9 w-auto fill-current text-gray-800" />
+                    </a>
+                </div>
+
+                <!-- Navigation Links -->
+                <div class="hidden space-x-8 sm:-my-px sm:ms-10 sm:flex">
+                    <x-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
+                        {{ __('Dashboard') }}
+                    </x-nav-link>
+                </div>
+            </div>
+
+            <!-- Settings Dropdown -->
+            <div class="hidden sm:flex sm:items-center sm:ms-6">
+                <x-dropdown align="right" width="48">
+                    <x-slot name="trigger">
+                        <button class="inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-gray-500 bg-white hover:text-gray-700 focus:outline-none transition ease-in-out duration-150">
+                            <div>{{ Auth::user()->name }}</div>
+
+                            <div class="ms-1">
+                                <svg class="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+                                    <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                </svg>
+                            </div>
+                        </button>
+                    </x-slot>
+
+                    <x-slot name="content">
+                        <x-dropdown-link :href="route('profile.edit')">
+                            {{ __('Profile') }}
+                        </x-dropdown-link>
+
+                        <!-- Authentication -->
+                        <form method="POST" action="{{ route('logout') }}">
+                            @csrf
+
+                            <x-dropdown-link :href="route('logout')"
+                                    onclick="event.preventDefault();
+                                                this.closest('form').submit();">
+                                {{ __('Log Out') }}
+                            </x-dropdown-link>
+                        </form>
+                    </x-slot>
+                </x-dropdown>
+            </div>
+
+            <!-- Hamburger -->
+            <div class="-me-2 flex items-center sm:hidden">
+                <button @click="open = ! open" class="inline-flex items-center justify-center p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100 focus:outline-none focus:bg-gray-100 focus:text-gray-500 transition duration-150 ease-in-out">
+                    <svg class="h-6 w-6" stroke="currentColor" fill="none" viewBox="0 0 24 24">
+                        <path :class="{'hidden': open, 'inline-flex': ! open }" class="inline-flex" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                        <path :class="{'hidden': ! open, 'inline-flex': open }" class="hidden" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Responsive Navigation Menu -->
+    <div :class="{'block': open, 'hidden': ! open}" class="hidden sm:hidden">
+        <div class="pt-2 pb-3 space-y-1">
+            <x-responsive-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
+                {{ __('Dashboard') }}
+            </x-responsive-nav-link>
+        </div>
+
+        <!-- Responsive Settings Options -->
+        <div class="pt-4 pb-1 border-t border-gray-200">
+            <div class="px-4">
+                <div class="font-medium text-base text-gray-800">{{ Auth::user()->name }}</div>
+                <div class="font-medium text-sm text-gray-500">{{ Auth::user()->email }}</div>
+            </div>
+
+            <div class="mt-3 space-y-1">
+                <x-responsive-nav-link :href="route('profile.edit')">
+                    {{ __('Profile') }}
+                </x-responsive-nav-link>
+
+                <!-- Authentication -->
+                <form method="POST" action="{{ route('logout') }}">
+                    @csrf
+
+                    <x-responsive-nav-link :href="route('logout')"
+                            onclick="event.preventDefault();
+                                        this.closest('form').submit();">
+                        {{ __('Log Out') }}
+                    </x-responsive-nav-link>
+                </form>
+            </div>
+        </div>
+    </div>
+</nav>
+
+
+=== resources/views/products/create.blade.php ===
+@extends('layouts.app')
+
+@section('content')
+<div class="container">
+    <h2>Tambah Produk Baru</h2>
+
+    <div class="card shadow-lg">
+        <div class="card-body">
+            <form action="{{ route('products.store') }}" method="POST" enctype="multipart/form-data">
+                @csrf
+                <div class="mb-3">
+                    <label>Nama Produk</label>
+                    <input type="text" name="nama" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label>Deskripsi</label>
+                    <textarea name="deskripsi" class="form-control" required></textarea>
+                </div>
+                <div class="mb-3">
+                    <label>Harga</label>
+                    <input type="number" name="harga" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label>Stok</label>
+                    <input type="number" name="stok" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label>Gambar Produk</label>
+                    <input type="file" name="gambar" class="form-control">
+                </div>
+                <div class="d-flex justify-content-between mt-5">
+                    <a href="{{ route('products.index') }}" class="btn btn-outline-secondary">
+                        <i class="fas fa-arrow-left"></i> Kembali ke Daftar Produk
+                    </a>
+                <button type="submit" class="btn btn-primary">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endsection
+
+
+=== resources/views/products/edit.blade.php ===
+@extends('layouts.app')
+
+@section('content')
+<div class="container">
+    <h2>Edit Produk</h2>
+
+    <div class="card shadow-lg">
+        <div class="card-body">
+            <form action="{{ route('products.update', $product->id) }}" method="POST" enctype="multipart/form-data">
+                @csrf @method('PUT')
+                <div class="mb-3">
+                    <label>Nama Produk</label>
+                    <input type="text" name="nama" class="form-control" value="{{ $product->nama }}" required>
+                </div>
+                <div class="mb-3">
+                    <label>Deskripsi</label>
+                    <textarea name="deskripsi" class="form-control" required>{{ $product->deskripsi }}</textarea>
+                </div>
+                <div class="mb-3">
+                    <label>Harga</label>
+                    <input type="number" name="harga" class="form-control" value="{{ $product->harga }}" required>
+                </div>
+                <div class="mb-3">
+                    <label>Stok</label>
+                    <input type="number" name="stok" class="form-control" value="{{ $product->stok }}" required>
+                </div>
+                <div class="mb-3">
+                    <label>Gambar Produk (opsional)</label><br>
+                    @if($product->gambar)
+                        <img src="{{ asset('storage/' . $product->gambar) }}" width="100" class="mb-2">
+                    @endif
+                    <input type="file" name="gambar" class="form-control">
+                </div>
+                <div class="d-flex justify-content-between mt-5">
+                    <a href="{{ route('products.index') }}" class="btn btn-outline-secondary">
+                        <i class="fas fa-arrow-left"></i> Kembali ke Daftar Produk
+                    </a>
+                <button type="submit" class="btn btn-primary">Perbarui</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endsection
+
+
+=== resources/views/products/index.blade.php ===
+@extends('layouts.app')
+
+@section('content')
+<div class="container">
+    <h2>Daftar Produk</h2>
+    <a href="{{ route('products.create') }}" class="btn btn-success mb-3">+ Tambah Produk</a>
+
+    <table class="table table-bordered">
+        <thead>
+            <tr>
+                <th>Gambar</th>
+                <th>Nama</th>
+                <th>Deskripsi</th>
+                <th>Harga</th>
+                <th>Stok</th>
+                <th>Aksi</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($products as $p)
+            <tr>
+                <td>
+                    @if($p->gambar)
+                        <img src="{{ asset('storage/' . $p->gambar) }}" width="80">
+                    @else
+                        <span class="text-muted">Tidak ada gambar</span>
+                    @endif
+                </td>
+                <td>{{ $p->nama }}</td>
+                <td>{{ $p->deskripsi }}</td>
+                <td>Rp {{ number_format($p->harga, 0, ',', '.') }}</td>
+                <td>{{ $p->stok }}</td>
+                <td>
+                    <a href="{{ route('products.edit', $p->id) }}" class="btn btn-warning btn-sm">Edit</a>
+                    <form action="{{ route('products.destroy', $p->id) }}" method="POST" class="d-inline">
+                        @csrf @method('DELETE')
+                        <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Hapus produk ini?')">Hapus</button>
+                    </form>
+                </td>
+            </tr>
+            @endforeach
+        </tbody>
+    </table>
+</div>
+@endsection
+
+
+=== resources/views/transaction/create.blade.php ===
+@extends('layouts.app')
+
+@section('content')
+<div class="container mt-5">
+    <h3>Form Pembelian Pupuk</h3>
+
+    <div class="card mt-4">
+        <div class="card-body">
+            <h5>{{ $product->nama }}</h5>
+            <p>{{ $product->deskripsi }}</p>
+            <p><strong>Harga:</strong> Rp{{ number_format($product->harga, 0, ',', '.') }}</p>
+            <p class="card-text"><strong>Stok:</strong> {{ $product->stok }}</p>
+
+            <form action="{{ route('transaksi.store') }}" method="POST">
+                @csrf
+                <input type="hidden" name="product_id" value="{{ $product->id }}">
+                <div class="form-group mb-3">
+                    <label for="jumlah">Jumlah</label>
+                    <input type="number" name="jumlah" id="jumlah" class="form-control" min="1" required>
+                </div>
+                <div class="d-flex justify-content-between mt-5">
+                    <a href="{{ route('dashboard') }}" class="btn btn-outline-secondary">
+                        <i class="fas fa-arrow-left"></i> Kembali ke Daftar Produk
+                    </a>
+                <button type="submit" class="btn btn-success">Konfirmasi Pembelian</button>
+            </form>
+        </div>
+    </div>
+</div>
+@endsection
+
+
+=== resources/views/transaction/index.blade.php ===
+@extends('layouts.app')
+
+@section('content')
+<div class="container mt-5">
+    <h3 class="text-center mb-4">Riwayat Pembelian Anda</h3>
+
+    @if($transaction->isEmpty())
+        <div class="alert alert-info text-center">
+            Anda belum melakukan pembelian.
+        </div>
+    @else
+        <table class="table table-bordered table-striped text-center align-middle">
+            <thead class="table-success">
+                <tr>
+                    <th>No</th>
+                    <th>Nama Produk</th>
+                    <th>Jumlah</th>
+                    <th>Total Harga</th>
+                    <th>Tanggal Pembelian</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($transaction as $index => $t)
+                    <tr>
+                        <td>{{ $index + 1 }}</td>
+                        <td>{{ $t->product->nama }}</td>
+                        <td>{{ $t->jumlah }}</td>
+                        <td>Rp{{ number_format($t->total_harga, 0, ',', '.') }}</td>
+                        <td>{{ $t->created_at->format('d M Y, H:i') }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    <div class="text-center mt-4">
+        <a href="{{ url('/dashboard') }}" class="btn btn-secondary">Kembali ke Dashboard</a>
+    </div>
+</div>
+@endsection
+
+

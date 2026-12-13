@@ -1,0 +1,10 @@
+START
+  IF user authenticated THEN
+    LOGOUT authenticated user from web guard
+    INVALIDATE current session
+    REGENERATE new csrf token
+    RETURN TO home page
+  ELSE
+      RETURN TO login page
+  ENDIF
+END

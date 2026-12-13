@@ -1,0 +1,15 @@
+START
+  VALIDATE register request
+  IF NOT VALIDATE THEN
+    RETURN TO register page with error message "Data tidak valid"
+  ELSE
+    CREATE new user data
+    SET name = request name
+    SET email = request email
+    HASHING password from request password
+    SAVE user data to database
+    TRIGGER registered event
+    LOGIN authenticated user
+    RETURN TO dashboard page
+  ENDIF
+END
