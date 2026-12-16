@@ -1,4 +1,4 @@
-name: PKPL - Laravel E2E Quality Gate
+name: PKPL - Laravel CI/CD Testing Pipeline
 
 on:
   push:
@@ -7,7 +7,58 @@ on:
     branches: [main, master]
 
 jobs:
+  unit-testing:
+    name: 1. Unit Testing
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: mbstring, dom, fileinfo, sqlite3, pdo_sqlite
+
+      - name: Install Composer Dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Setup Environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Jalankan Unit Test
+        run: php artisan test --testsuite=Unit
+
+  integration-testing:
+    name: 2. Integration Testing
+    needs: unit-testing
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: mbstring, dom, fileinfo, sqlite3, pdo_sqlite
+
+      - name: Install Composer Dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Setup Environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Jalankan Integration Test
+        run: php artisan test tests/Feature/SuburTaniIntegrationTest.php
+
   e2e-testing:
+    name: 3. E2E Testing (Playwright)
+    needs: integration-testing
     runs-on: ubuntu-latest
 
     services:
